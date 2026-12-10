@@ -46,12 +46,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.spareledger.data.ActivityItem
+import app.spareledger.data.DateSpan
 import app.spareledger.data.EntryKind
 import app.spareledger.data.LedgerEntry
 import app.spareledger.data.LedgerSnapshot
 import app.spareledger.data.Money
 import app.spareledger.data.parseMonth
 import app.spareledger.data.sourceDelta
+import app.spareledger.data.Glyph
 import java.io.Serializable
 import java.time.LocalDate
 import java.time.YearMonth
@@ -63,6 +66,7 @@ internal data class ActivityFilter(
     val month: String? = null,
     val accountId: Long? = null,
     val categoryId: Long? = null,
+    val span: DateSpan? = null,
 ) : Serializable
 
 @Composable
@@ -73,9 +77,10 @@ internal fun ActivityScreen(
     filter: ActivityFilter,
     onFilter: (ActivityFilter) -> Unit,
     onEntry: (LedgerEntry) -> Unit,
+    onLoan: (Long) -> Unit,
 ) {
     val months = remember(data, today) { availableMonths(data, YearMonth.from(today)) }
-    val result = remember(data, filter) { filteredEntries(data, filter).groupBy(LedgerEntry::day) }
+    val result = remember(data, filter) { filteredActivity(data, filter).groupBy(ActivityItem::day) }
     val listState = rememberLazyListState()
     LaunchedEffect(filter) { listState.scrollToItem(0) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -113,10 +118,10 @@ internal fun ActivityScreen(
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             FilterMenu(
-                                filter.month?.let(::parseMonth)?.let(::monthLabel) ?: "All dates",
-                                filter.month != null,
+                                filter.span?.let(::spanLabel) ?: filter.month?.let(::parseMonth)?.let(::monthLabel) ?: "All dates",
+                                filter.month != null || filter.span != null,
                                 listOf("All dates" to null) + months.map { monthLabel(it) to it.toString() },
-                            ) { onFilter(filter.copy(month = it)) }
+                            ) { onFilter(filter.copy(month = it, span = null)) }
                             FilterMenu(
                                 data.accountsById[filter.accountId]?.name ?: "All accounts",
                                 filter.accountId != null,
@@ -128,7 +133,7 @@ internal fun ActivityScreen(
                                 listOf("All categories" to null) + data.categories.map { it.name to it.id },
                             ) { onFilter(filter.copy(categoryId = it)) }
                         }
-                        if (filter.month != null || filter.accountId != null || filter.categoryId != null) {
+                        if (filter.month != null || filter.span != null || filter.accountId != null || filter.categoryId != null) {
                             IconButton(onClick = { onFilter(ActivityFilter(query = filter.query)) }) {
                                 Icon(Icons.Outlined.FilterAltOff, "Clear filters")
                             }
@@ -157,9 +162,9 @@ internal fun ActivityScreen(
                         )
                         Panel {
                             Column {
-                                entries.forEachIndexed { index, entry ->
+                                entries.forEachIndexed { index, item ->
                                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    TransactionRow(entry, data, money, filter.accountId, onClick = { onEntry(entry) })
+                                    ActivityRow(item, data, money, filter.accountId, onEntry = onEntry, onLoan = onLoan)
                                 }
                             }
                         }
@@ -189,25 +194,58 @@ private fun <T> FilterMenu(label: String, selected: Boolean, options: List<Pair<
     }
 }
 
-private fun filteredEntries(data: LedgerSnapshot, filter: ActivityFilter): List<LedgerEntry> {
+private fun filteredActivity(data: LedgerSnapshot, filter: ActivityFilter): List<ActivityItem> {
     val month = filter.month?.let(::parseMonth)
-    val days = month?.let { it.atDay(1).toEpochDay()..it.atEndOfMonth().toEpochDay() }
+    val days = filter.span?.days ?: month?.let { it.atDay(1).toEpochDay()..it.atEndOfMonth().toEpochDay() }
     val query = filter.query.trim()
-    return data.entries.filter { entry ->
-        val accountMatches = filter.accountId == null || filter.accountId in listOf(entry.accountId, entry.destinationId)
-        val categoryMatches = filter.categoryId == null || filter.categoryId == entry.categoryId
-        val dayMatches = days == null || entry.day in days
-        accountMatches && categoryMatches && dayMatches && (
-            query.isEmpty() || listOf(
-                entry.payee, entry.note, entry.kind.label, data.accountsById[entry.accountId]?.name.orEmpty(),
-                data.accountsById[entry.destinationId]?.name.orEmpty(), data.categoriesById[entry.categoryId]?.name.orEmpty(),
-            ).any { it.contains(query, ignoreCase = true) }
-        )
+    return data.activity.filter { item ->
+        if (days != null && item.day !in days) return@filter false
+        when (item) {
+            is ActivityItem.Transaction -> with(item.entry) {
+                (filter.accountId == null || filter.accountId == accountId || filter.accountId == destinationId) &&
+                    (filter.categoryId == null || filter.categoryId == categoryId) &&
+                    (query.isEmpty() || listOfNotNull(
+                        payee, note, kind.label, data.accountsById[accountId]?.name,
+                        data.accountsById[destinationId]?.name, data.categoriesById[categoryId]?.name,
+                    ).any { it.contains(query, ignoreCase = true) })
+            }
+            is ActivityItem.LoanMovement ->
+                filter.categoryId == null && (filter.accountId == null || filter.accountId == item.accountId) &&
+                    (query.isEmpty() || listOfNotNull(
+                        item.loan.counterparty, item.label, item.note, data.accountsById[item.accountId]?.name,
+                    ).any { it.contains(query, ignoreCase = true) })
+        }
     }
 }
 
 @Composable
-internal fun TransactionRow(
+internal fun ActivityRow(
+    item: ActivityItem,
+    data: LedgerSnapshot,
+    money: Money,
+    accountId: Long? = null,
+    showDate: Boolean = false,
+    onEntry: (LedgerEntry) -> Unit,
+    onLoan: (Long) -> Unit,
+) {
+    when (item) {
+        is ActivityItem.Transaction -> TransactionRow(item.entry, data, money, accountId, showDate) { onEntry(item.entry) }
+        is ActivityItem.LoanMovement -> {
+            val subtitle = buildList {
+                add(item.label)
+                add(data.accountsById.getValue(item.accountId).name)
+                if (showDate) add(shortDate(LocalDate.ofEpochDay(item.day)))
+            }.joinToString(" · ")
+            LedgerRow(
+                item.loan.counterparty, subtitle, money.format(item.delta, signed = true),
+                positive = item.delta > 0, glyph = null, onClick = { onLoan(item.loan.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransactionRow(
     entry: LedgerEntry,
     data: LedgerSnapshot,
     money: Money,
@@ -234,6 +272,18 @@ internal fun TransactionRow(
         else -> entry.sourceDelta()
     }
     val positive = delta > 0 && (!transfer || accountId != null)
+    LedgerRow(title, subtitle, money.format(delta, signed = positive), positive, category?.glyph, onClick)
+}
+
+@Composable
+private fun LedgerRow(
+    title: String,
+    subtitle: String,
+    amount: String,
+    positive: Boolean,
+    glyph: Glyph?,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(onClick = onClick, color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -241,7 +291,7 @@ internal fun TransactionRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (category != null) CategoryBadge(category.glyph) else IconBadge(Icons.Outlined.SwapHoriz)
+            if (glyph != null) CategoryBadge(glyph) else IconBadge(Icons.Outlined.SwapHoriz)
             Column(Modifier.weight(1.65f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -250,7 +300,7 @@ internal fun TransactionRow(
                 )
             }
             AmountText(
-                money.format(delta, signed = positive), Modifier.weight(1f),
+                amount, Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
                 color = if (positive) colors.primary else colors.onSurface, alignment = TextAlign.End,
             )

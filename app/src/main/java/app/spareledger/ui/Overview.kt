@@ -71,6 +71,7 @@ internal fun Overview(
     onCategory: (Long) -> Unit,
     onActivity: () -> Unit,
     onEntry: (LedgerEntry) -> Unit,
+    onLoan: (Long) -> Unit,
     onLimits: () -> Unit,
     onBudget: () -> Unit,
     onToggleCardAmounts: () -> Unit,
@@ -85,7 +86,7 @@ internal fun Overview(
     }
     val recent = remember(data, month, today) {
         val period = month.atDay(1).toEpochDay()..minOf(today, month.atEndOfMonth()).toEpochDay()
-        data.entries.asSequence().filter { it.day in period }.take(4).toList()
+        data.activity.asSequence().filter { it.day in period }.take(4).toList()
     }
     val barTotal = report.categories.values.filter { it > 0 }.sum()
 
@@ -134,9 +135,9 @@ internal fun Overview(
                         SectionTitle("Recent activity", "View all", onActivity)
                         Panel {
                             Column {
-                                recent.forEachIndexed { index, entry ->
+                                recent.forEachIndexed { index, item ->
                                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    TransactionRow(entry, data, money, showDate = true, onClick = { onEntry(entry) })
+                                    ActivityRow(item, data, money, showDate = true, onEntry = onEntry, onLoan = onLoan)
                                 }
                             }
                         }
@@ -324,7 +325,7 @@ internal fun MonthControl(month: YearMonth, choices: List<YearMonth>, onMonth: (
 
 internal fun availableMonths(data: LedgerSnapshot, current: YearMonth): List<YearMonth> =
     ((0L..11L).map(current::minusMonths) +
-        data.entries.map { YearMonth.from(LocalDate.ofEpochDay(it.day)) } +
+        data.activity.map { YearMonth.from(LocalDate.ofEpochDay(it.day)) } +
         data.limits.mapNotNull { parseMonth(it.month) } +
         data.budgets.mapNotNull { parseMonth(it.month) }).filter { it <= current }.distinct().sortedDescending()
 

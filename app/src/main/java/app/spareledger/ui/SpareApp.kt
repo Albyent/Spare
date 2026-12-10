@@ -4,29 +4,27 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.DonutSmall
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,22 +63,25 @@ import java.io.Serializable
 import java.time.YearMonth
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    OVERVIEW("Overview", Icons.Outlined.DonutSmall),
+    OVERVIEW("Overview", Icons.Outlined.Home),
     ACTIVITY("Activity", Icons.AutoMirrored.Outlined.ReceiptLong),
-    ACCOUNTS("Accounts", Icons.Outlined.AccountBalanceWallet),
+    STATS("Stats", Icons.Outlined.BarChart),
+    LOANS("Loans", Icons.Outlined.AccountBalance),
 }
 
 private enum class Page(val title: String) {
     SETTINGS("Settings"), CATEGORIES("Categories"), LIMITS("Monthly limits"),
+    ACCOUNTS("Accounts"), LOAN("Loan details"),
 }
 
-private enum class SheetType { ENTRY, ACCOUNT, CATEGORY, LIMIT, BUDGET }
+private enum class SheetType { ENTRY, ACCOUNT, CATEGORY, LIMIT, BUDGET, LOAN, LOAN_PAYMENT }
 
 private data class SheetRequest(
     val type: SheetType,
     val id: Long? = null,
     val group: CategoryKind = CategoryKind.EXPENSE,
     val month: String? = null,
+    val loanId: Long? = null,
 ) : Serializable
 
 @Composable
@@ -93,6 +94,8 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
     var tab by rememberSaveable { mutableStateOf(Tab.OVERVIEW) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var returnTab by rememberSaveable { mutableStateOf<Tab?>(null) }
+    var backToAccounts by rememberSaveable { mutableStateOf(false) }
+    var selectedLoanId by rememberSaveable { mutableStateOf<Long?>(null) }
     var limitsFromSettings by rememberSaveable { mutableStateOf(false) }
     var monthKey by rememberSaveable { mutableStateOf<String?>(null) }
     var limitKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -106,6 +109,7 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
     val money = remember(currency) { currency?.let(::Money) }
     val snackbar = remember { SnackbarHostState() }
     val screenState = rememberSaveableStateHolder()
+    val selectedLoan = data?.loansById?.get(selectedLoanId)
 
     fun closeSheet() {
         editorError = null
@@ -114,6 +118,8 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
 
     fun showActivity(nextFilter: ActivityFilter) {
         closeSheet()
+        backToAccounts = page == Page.ACCOUNTS
+        page = null
         if (tab != Tab.ACTIVITY) returnTab = tab
         filter = nextFilter
         tab = Tab.ACTIVITY
@@ -123,8 +129,15 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
         when (page) {
             Page.CATEGORIES -> page = Page.SETTINGS
             Page.LIMITS -> page = if (limitsFromSettings) Page.SETTINGS else null
-            Page.SETTINGS -> page = null
-            null -> returnTab?.let { tab = it; returnTab = null }
+            Page.ACCOUNTS, Page.SETTINGS -> page = null
+            Page.LOAN -> { page = null; selectedLoanId = null }
+            null -> {
+                returnTab?.let { tab = it; returnTab = null }
+                if (backToAccounts) {
+                    backToAccounts = false
+                    page = Page.ACCOUNTS
+                }
+            }
         }
     }
 
@@ -139,7 +152,17 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
         sheet = SheetRequest(SheetType.ENTRY, entry.id)
     }
 
-    BackHandler(enabled = page != null || returnTab != null, onBack = ::goBack)
+    fun openLoan(id: Long) {
+        closeSheet()
+        selectedLoanId = id
+        page = Page.LOAN
+    }
+
+    LaunchedEffect(page, selectedLoan, busy, data != null) {
+        if (page == Page.LOAN && selectedLoan == null && data != null && !busy) goBack()
+    }
+
+    BackHandler(enabled = page != null || returnTab != null || backToAccounts, onBack = ::goBack)
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
         if (it != null) model.exportBackup(it)
     }
@@ -158,6 +181,8 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
                 tab = Tab.OVERVIEW
                 page = null
                 returnTab = null
+                backToAccounts = false
+                selectedLoanId = null
                 monthKey = null
                 limitKey = null
                 filter = ActivityFilter()
@@ -181,6 +206,7 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
             SpareHeader(
                 title = title,
                 onBack = if (page != null) ::goBack else null,
+                onAccounts = if (mainScreen) ({ page = Page.ACCOUNTS }) else null,
                 onSettings = if (page == null && data != null) {
                     { editorError = null; page = Page.SETTINGS }
                 } else null,
@@ -188,16 +214,29 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
         },
         bottomBar = {
             if (mainScreen) {
-                val needsAccount = data?.activeAccounts.isNullOrEmpty()
+                val nextEditor = when {
+                    tab == Tab.LOANS -> SheetType.LOAN
+                    data?.activeAccounts.isNullOrEmpty() -> SheetType.ACCOUNT
+                    else -> SheetType.ENTRY
+                }
                 SpareNavigation(
-                    tab, needsAccount, busy,
+                    tab,
+                    actionLabel = when (nextEditor) {
+                        SheetType.LOAN -> "New loan"
+                        SheetType.ACCOUNT -> "Add account"
+                        else -> "Add transaction"
+                    },
+                    busy = busy,
                     onTab = { item ->
-                        if (tab != item) returnTab = null
+                        if (tab != item) {
+                            returnTab = null
+                            backToAccounts = false
+                        }
                         tab = item
                     },
                     onAdd = {
                         editorError = null
-                        sheet = SheetRequest(if (needsAccount) SheetType.ACCOUNT else SheetType.ENTRY)
+                        sheet = SheetRequest(nextEditor)
                     },
                 )
             }
@@ -234,6 +273,22 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
                     snapshot, limitMonth, currentMonth, money, onMonth = { limitKey = it.toString() },
                     onEdit = { sheet = SheetRequest(SheetType.LIMIT, it.id) },
                 )
+                subPage == Page.ACCOUNTS -> screenState.SaveableStateProvider(subPage.name) {
+                    AccountsScreen(
+                        snapshot, today, money, { sheet = SheetRequest(SheetType.ACCOUNT) },
+                        { sheet = SheetRequest(SheetType.ACCOUNT, it.id) },
+                    )
+                }
+                subPage == Page.LOAN -> selectedLoan?.let { loan ->
+                    screenState.SaveableStateProvider("loan-$selectedLoanId") {
+                        LoanDetails(
+                            snapshot, loan, today, money,
+                            onEdit = { sheet = SheetRequest(SheetType.LOAN, loan.id) },
+                            onAddPayment = { sheet = SheetRequest(SheetType.LOAN_PAYMENT, loanId = loan.id) },
+                            onPayment = { sheet = SheetRequest(SheetType.LOAN_PAYMENT, it.id, loanId = loan.id) },
+                        )
+                    }
+                }
                 else -> screenState.SaveableStateProvider(tab.name) {
                     when (tab) {
                         Tab.OVERVIEW -> Overview(
@@ -241,15 +296,18 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
                             onMonth = { monthKey = if (it == currentMonth) null else it.toString() },
                             onCategory = { showActivity(ActivityFilter(month = overviewMonth.toString(), categoryId = it)) },
                             onActivity = { showActivity(ActivityFilter(month = overviewMonth.toString())) },
-                            onEntry = ::editEntry, onLimits = { showLimits(false) },
+                            onEntry = ::editEntry, onLoan = ::openLoan, onLimits = { showLimits(false) },
                             onBudget = { sheet = SheetRequest(SheetType.BUDGET, month = overviewMonth.toString()) },
                             onToggleCardAmounts = model::toggleCardAmounts,
                         )
-                        Tab.ACTIVITY -> ActivityScreen(snapshot, money, today, filter, { filter = it }, ::editEntry)
-                        Tab.ACCOUNTS -> AccountsScreen(
-                            snapshot, today, money, { sheet = SheetRequest(SheetType.ACCOUNT) },
-                            { sheet = SheetRequest(SheetType.ACCOUNT, it.id) },
+                        Tab.ACTIVITY -> ActivityScreen(snapshot, money, today, filter, { filter = it }, ::editEntry, ::openLoan)
+                        Tab.STATS -> StatsScreen(
+                            snapshot, today, overviewMonth, money,
+                            onMonth = { monthKey = if (it == currentMonth) null else it.toString() },
+                            onCategory = { categoryId, span -> showActivity(ActivityFilter(categoryId = categoryId, span = span)) },
+                            onAccounts = { page = Page.ACCOUNTS },
                         )
+                        Tab.LOANS -> LoansScreen(snapshot, today, money, { sheet = SheetRequest(SheetType.LOAN) }, ::openLoan)
                     }
                 }
             }
@@ -289,6 +347,16 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
                             onSave = { model.saveBudget(month.toString(), it) },
                         )
                     }
+                    SheetType.LOAN -> LoanEditor(
+                        snapshot, snapshot.loansById[editor.id], money, today, busy, editorError, ::closeSheet,
+                        model::saveLoan, model::removeLoan,
+                    )
+                    SheetType.LOAN_PAYMENT -> snapshot.loansById[editor.loanId]?.let { loan ->
+                        LoanPaymentEditor(
+                            snapshot, loan, snapshot.paymentsByLoan[loan.id]?.firstOrNull { it.id == editor.id },
+                            money, today, busy, editorError, ::closeSheet, model::saveLoanPayment, model::removeLoanPayment,
+                        )
+                    }
                 }
             }
         }
@@ -301,42 +369,36 @@ internal fun SpareApp(model: SpareViewModel, appearance: Appearance) {
 @Composable
 private fun SpareNavigation(
     tab: Tab,
-    needsAccount: Boolean,
+    actionLabel: String,
     busy: Boolean,
     onTab: (Tab) -> Unit,
     onAdd: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            NavigationBar(
-                Modifier.widthIn(max = screenWidth),
-                containerColor = colors.surface,
-                tonalElevation = 0.dp,
-            ) {
-                for (item in Tab.entries) {
-                    NavigationBarItem(
-                        selected = item == tab,
-                        onClick = { onTab(item) },
-                        icon = { Icon(item.icon, contentDescription = null) },
-                        label = { Text(item.label, maxLines = 1) },
-                    )
-                }
-                Box(
-                    Modifier.weight(1f).align(Alignment.CenterVertically).padding(end = 10.dp),
-                    contentAlignment = Alignment.Center,
+        Column {
+            Rule()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                NavigationBar(
+                    Modifier.widthIn(max = screenWidth),
+                    containerColor = colors.surface,
+                    tonalElevation = 0.dp,
                 ) {
-                    Button(
-                        onClick = onAdd, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp),
-                        shape = MaterialTheme.shapes.medium, contentPadding = PaddingValues(horizontal = 10.dp),
-                    ) {
-                        Icon(
-                            Icons.Outlined.Add,
-                            contentDescription = if (needsAccount) "Add account" else "Add transaction",
-                            modifier = Modifier.size(18.dp),
+                    for (item in Tab.entries) {
+                        NavigationBarItem(
+                            selected = item == tab,
+                            onClick = { onTab(item) },
+                            icon = { Icon(item.icon, contentDescription = null) },
+                            label = { Text(item.label, maxLines = 1) },
                         )
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add", maxLines = 1)
+                    }
+                    Box(
+                        Modifier.weight(1f).align(Alignment.CenterVertically).padding(end = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FilledIconButton(onClick = onAdd, enabled = !busy, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Outlined.Add, contentDescription = actionLabel)
+                        }
                     }
                 }
             }
@@ -356,12 +418,14 @@ private fun RestoreDialog(
     val entryCount = backup.entries.size
     val description = "$accountCount " + if (accountCount == 1) "account" else "accounts"
     val entries = "$entryCount " + if (entryCount == 1) "transaction" else "transactions"
+    val loans = if (backup.loans.isEmpty()) "" else ", and " + backup.loans.size +
+        if (backup.loans.size == 1) " loan" else " loans"
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Restore backup?") },
         text = {
             Text(
-                description + " and " + entries + " in " + backup.config?.currencyCode + "." +
+                description + (if (loans.isEmpty()) " and " else ", ") + entries + loans + " in " + backup.config?.currencyCode + "." +
                     if (replacing) " This will replace your current ledger." else "",
             )
         },

@@ -30,19 +30,19 @@ private val spareLight = lightColorScheme(
     tertiary = Color(0xFF825330),
     tertiaryContainer = Color(0xFFF3E7D8),
     onTertiaryContainer = Color(0xFF663D22),
-    background = Color(0xFFF6F3EB),
-    onBackground = Color(0xFF202B23),
-    surface = Color(0xFFFFFDF7),
-    onSurface = Color(0xFF202B23),
-    surfaceVariant = Color(0xFFEFEEE5),
-    onSurfaceVariant = Color(0xFF536157),
-    surfaceContainer = Color(0xFFF0EEE5),
-    surfaceContainerHigh = Color(0xFFEAE9DF),
-    outline = Color(0xFF738075),
-    outlineVariant = Color(0xFFD7DBCF),
-    error = Color(0xFFA43A38),
-    errorContainer = Color(0xFFF9E4DF),
-    onErrorContainer = Color(0xFF822B2B),
+    background = Color(0xFFF4F6FA),
+    onBackground = Color(0xFF131D2E),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF131D2E),
+    surfaceVariant = Color(0xFFE9EEF6),
+    onSurfaceVariant = Color(0xFF4D5D74),
+    surfaceContainer = Color(0xFFEAF0F8),
+    surfaceContainerHigh = Color(0xFFE4EBF5),
+    outline = Color(0xFF68798E),
+    outlineVariant = Color(0xFFD8E0ED),
+    error = Color(0xFFAB2740),
+    errorContainer = Color(0xFFFBE5EB),
+    onErrorContainer = Color(0xFF812438),
 )
 
 private val spareDark = darkColorScheme(
@@ -56,26 +56,26 @@ private val spareDark = darkColorScheme(
     tertiary = Color(0xFFE9BE98),
     tertiaryContainer = Color(0xFF47382C),
     onTertiaryContainer = Color(0xFFF4D7BB),
-    background = Color(0xFF171C18),
-    onBackground = Color(0xFFF1EEE3),
-    surface = Color(0xFF222921),
-    onSurface = Color(0xFFF1EEE3),
-    surfaceVariant = Color(0xFF2C342C),
-    onSurfaceVariant = Color(0xFFB9C4B9),
-    surfaceContainer = Color(0xFF262E25),
-    surfaceContainerHigh = Color(0xFF303930),
-    outline = Color(0xFF98A498),
-    outlineVariant = Color(0xFF404C41),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF542F30),
-    onErrorContainer = Color(0xFFFFDAD4),
+    background = Color(0xFF10151F),
+    onBackground = Color(0xFFF0F4FC),
+    surface = Color(0xFF181F2C),
+    onSurface = Color(0xFFF0F4FC),
+    surfaceVariant = Color(0xFF243044),
+    onSurfaceVariant = Color(0xFFB3C0D2),
+    surfaceContainer = Color(0xFF1D2737),
+    surfaceContainerHigh = Color(0xFF253247),
+    outline = Color(0xFF8D9BB0),
+    outlineVariant = Color(0xFF34435B),
+    error = Color(0xFFFFB1C0),
+    errorContainer = Color(0xFF542A3A),
+    onErrorContainer = Color(0xFFFFD9E2),
 )
 
 internal data class HeroColors(val start: Color, val end: Color) {
-    val text = Color(0xFFFFF8E9)
+    val text = Color(0xFFF8FAFF)
     val muted = lerp(text, end, 0.20f)
     val divider = lerp(start, text, 0.30f)
-    val negative = Color(0xFFFFC9B6)
+    val negative = Color(0xFFFFBDCB)
 }
 
 internal data class ThemePalette(
@@ -97,8 +97,8 @@ internal enum class ThemeColor(val label: String, private val light: ThemePalett
     ),
     OCEAN(
         "Ocean",
-        palette(0xFF2B566A, 0xFFFFFDF6, 0xFFDCEBF0, 0xFF173D51, 0xFF31596B, 0xFF203E50),
-        palette(0xFFA7D4E6, 0xFF172F3E, 0xFF293F4C, 0xFFD6EEF5, 0xFF2C4858, 0xFF243C49),
+        palette(0xFF2754CF, 0xFFFFFFFF, 0xFFE3EBFF, 0xFF16347C, 0xFF23489C, 0xFF15274F),
+        palette(0xFFAFC5FF, 0xFF142957, 0xFF263C68, 0xFFDEE8FF, 0xFF203B79, 0xFF152545),
     ),
     PLUM(
         "Plum",
@@ -137,27 +137,23 @@ internal enum class ThemeColor(val label: String, private val light: ThemePalett
     }
 }
 
-internal val LocalHero = staticCompositionLocalOf { ThemeColor.FOREST.palette(false).hero }
-
-private val plain = FontFamily.SansSerif
-private val display = FontFamily.Serif
+internal val LocalHero = staticCompositionLocalOf { ThemeColor.OCEAN.palette(false).hero }
 
 private fun type(
     size: Int,
     line: Int,
     weight: FontWeight = FontWeight.Normal,
-    family: FontFamily = plain,
 ) = TextStyle(
-    fontFamily = family,
+    fontFamily = FontFamily.SansSerif,
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = line.sp,
 )
 
 private val spareTypography = Typography(
-    displayLarge = type(47, 55, family = display).copy(letterSpacing = (-1.5).sp),
-    headlineLarge = type(33, 39, family = display).copy(letterSpacing = (-0.7).sp),
-    headlineMedium = type(27, 34, family = display).copy(letterSpacing = (-0.4).sp),
+    displayLarge = type(43, 51, FontWeight.SemiBold).copy(letterSpacing = (-1.25).sp),
+    headlineLarge = type(29, 36, FontWeight.Bold).copy(letterSpacing = (-0.65).sp),
+    headlineMedium = type(25, 32, FontWeight.SemiBold).copy(letterSpacing = (-0.4).sp),
     headlineSmall = type(22, 29, FontWeight.SemiBold),
     titleLarge = type(19, 26, FontWeight.SemiBold),
     titleMedium = type(16, 22, FontWeight.Medium),
@@ -179,10 +175,10 @@ internal fun SpareTheme(dark: Boolean, color: ThemeColor, content: @Composable (
             typography = spareTypography,
             shapes = Shapes(
                 extraSmall = RoundedCornerShape(8.dp),
-                small = RoundedCornerShape(12.dp),
-                medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(22.dp),
-                extraLarge = RoundedCornerShape(28.dp),
+                small = RoundedCornerShape(10.dp),
+                medium = RoundedCornerShape(12.dp),
+                large = RoundedCornerShape(15.dp),
+                extraLarge = RoundedCornerShape(20.dp),
             ),
             content = content,
         )

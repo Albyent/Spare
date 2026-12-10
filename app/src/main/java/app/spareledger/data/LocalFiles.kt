@@ -14,7 +14,7 @@ import java.time.LocalDate
 
 internal object LocalFiles {
     private const val FORMAT = "spare-ledger"
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val MAX_BYTES = 24 * 1024 * 1024
 
     suspend fun backup(context: Context, uri: Uri, data: LedgerSnapshot) = withContext(Dispatchers.IO) {
@@ -46,6 +46,19 @@ internal object LocalFiles {
             },
             "budgets" to array(data.budgets) {
                 fields("month" to it.month, "minor" to it.minor)
+            },
+            "loans" to array(data.loans) {
+                fields(
+                    "id" to it.id, "counterparty" to it.counterparty, "direction" to it.direction.name,
+                    "principalMinor" to it.principalMinor, "day" to it.day, "dueDay" to it.dueDay,
+                    "accountId" to it.accountId, "note" to it.note,
+                )
+            },
+            "loanPayments" to array(data.loanPayments) {
+                fields(
+                    "id" to it.id, "loanId" to it.loanId, "minor" to it.minor, "day" to it.day,
+                    "accountId" to it.accountId, "note" to it.note,
+                )
             },
         )
         val bytes = document.toString().toByteArray(Charsets.UTF_8)
@@ -106,7 +119,27 @@ internal object LocalFiles {
             MonthlyBudget(text("month"), integer("minor")).also(::validateBudget)
         } else emptyList()
         require(budgets.distinctBy(MonthlyBudget::month).size == budgets.size)
-        LedgerSnapshot(LedgerConfig(code), accounts, categories, entries, limits, budgets)
+        val loans = if (version >= 3) document.list("loans") {
+            Loan(
+                counterparty = text("counterparty"), direction = LoanDirection.valueOf(text("direction")),
+                principalMinor = integer("principalMinor"), day = integer("day"),
+                dueDay = if (isNull("dueDay")) null else integer("dueDay"),
+                accountId = nullableId("accountId"), note = text("note"), id = id("id"),
+            ).also { validateLoan(it, accountIndex) }
+        } else emptyList()
+        val loansById = loans.associateBy(Loan::id)
+        require(loansById.size == loans.size)
+        val payments = if (version >= 3) document.list("loanPayments") {
+            LoanPayment(
+                loanId = id("loanId"), minor = integer("minor"), day = integer("day"),
+                accountId = nullableId("accountId"), note = text("note"), id = id("id"),
+            ).also { validateLoanPayment(it, loansById.getValue(it.loanId), accountIndex) }
+        } else emptyList()
+        require(payments.distinctBy(LoanPayment::id).size == payments.size)
+        payments.groupBy(LoanPayment::loanId).forEach { (loanId, group) ->
+            require(group.sumOf(LoanPayment::minor) <= loansById.getValue(loanId).principalMinor)
+        }
+        LedgerSnapshot(LedgerConfig(code), accounts, categories, entries, limits, budgets, loans, payments)
     }
 
     suspend fun exportCsv(context: Context, uri: Uri, data: LedgerSnapshot) = withContext(Dispatchers.IO) {
@@ -146,19 +179,25 @@ internal fun writeLedgerCsv(data: LedgerSnapshot, writer: Writer) {
     val code = requireNotNull(data.config).currencyCode
     val digits = requireNotNull(supportedCurrency(code)).defaultFractionDigits
     writer.append("date,type,amount,currency,account,destination,category,payee,note\r\n")
-    for (entry in data.entries) {
-        val row = listOf(
-            LocalDate.ofEpochDay(entry.day).toString(),
-            entry.kind.label,
-            BigDecimal.valueOf(entry.sourceDelta(), digits).toPlainString(),
-            code,
-            csvText(data.accountsById.getValue(entry.accountId).name),
-            csvText(data.accountsById[entry.destinationId]?.name.orEmpty()),
-            csvText(data.categoriesById[entry.categoryId]?.name.orEmpty()),
-            csvText(entry.payee),
-            csvText(entry.note),
-        )
-        writer.append(row.joinToString(",")).append("\r\n")
+    for (item in data.activity) {
+        val columns = when (item) {
+            is ActivityItem.Transaction -> with(item.entry) {
+                listOf(
+                    kind.label, BigDecimal.valueOf(sourceDelta(), digits).toPlainString(), code,
+                    csvText(data.accountsById.getValue(accountId).name),
+                    csvText(data.accountsById[destinationId]?.name.orEmpty()),
+                    csvText(data.categoriesById[categoryId]?.name.orEmpty()),
+                    csvText(payee), csvText(note),
+                )
+            }
+            is ActivityItem.LoanMovement -> listOf(
+                item.label, BigDecimal.valueOf(item.delta, digits).toPlainString(), code,
+                csvText(data.accountsById.getValue(item.accountId).name),
+                csvText(""), csvText(""), csvText(item.loan.counterparty), csvText(item.note),
+            )
+        }
+        writer.append(LocalDate.ofEpochDay(item.day).toString()).append(',')
+            .append(columns.joinToString(",")).append("\r\n")
     }
 }
 

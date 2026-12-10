@@ -93,7 +93,46 @@ internal class LedgerRepository(context: Context) {
         }
     }
 
+    suspend fun saveLoan(loan: Loan): LedgerSnapshot = update {
+        val accountIndex = accounts().associateBy(Account::id)
+        val previous = if (loan.id == 0L) null else checkNotNull(loan(loan.id))
+        validateLoan(loan, accountIndex)
+        checkLoanAccount(loan.accountId, previous?.accountId, accountIndex)
+        if (previous != null) {
+            val payments = paymentsFor(loan.id)
+            if (payments.isNotEmpty() && previous.direction != loan.direction) {
+                throw LedgerInput("The loan direction is fixed once a payment has been recorded.")
+            }
+            if (payments.any { it.day < loan.day }) {
+                throw LedgerInput("Choose a loan date on or before the first payment.")
+            }
+            if (payments.sumOf(LoanPayment::minor) > loan.principalMinor) {
+                throw LedgerInput("The loan amount must cover payments already recorded.")
+            }
+        }
+        putLoan(loan)
+    }
+
+    suspend fun removeLoan(id: Long): LedgerSnapshot = update { deleteLoan(id) }
+
+    suspend fun saveLoanPayment(payment: LoanPayment): LedgerSnapshot = update {
+        val accountIndex = accounts().associateBy(Account::id)
+        val loan = checkNotNull(loan(payment.loanId))
+        val previous = if (payment.id == 0L) null else checkNotNull(loanPayment(payment.id))
+        require(previous == null || previous.loanId == payment.loanId)
+        validateLoanPayment(payment, loan, accountIndex)
+        checkLoanAccount(payment.accountId, previous?.accountId, accountIndex)
+        val otherPayments = paymentsFor(loan.id).filter { it.id != payment.id }.sumOf(LoanPayment::minor)
+        if (payment.minor > loan.principalMinor - otherPayments) {
+            throw LedgerInput("The payment exceeds the outstanding loan amount.")
+        }
+        putLoanPayment(payment)
+    }
+
+    suspend fun removeLoanPayment(id: Long): LedgerSnapshot = update { deleteLoanPayment(id) }
+
     suspend fun restore(data: LedgerSnapshot): LedgerSnapshot = update {
+        clearLoans()
         clearEntries()
         clearLimits()
         clearBudgets()
@@ -106,6 +145,8 @@ internal class LedgerRepository(context: Context) {
         insertEntries(data.entries)
         insertLimits(data.limits)
         insertBudgets(data.budgets)
+        insertLoans(data.loans)
+        insertLoanPayments(data.loanPayments)
     }
 
     private suspend fun update(operation: suspend LedgerDao.() -> Unit): LedgerSnapshot =
@@ -114,8 +155,22 @@ internal class LedgerRepository(context: Context) {
             snapshot()
         }
 
-    private suspend fun snapshot() =
-        LedgerSnapshot(dao.config(), dao.accounts(), dao.categories(), dao.entries(), dao.limits(), dao.budgets())
+    private suspend fun snapshot() = LedgerSnapshot(
+        config = dao.config(),
+        accounts = dao.accounts(),
+        categories = dao.categories(),
+        entries = dao.entries(),
+        limits = dao.limits(),
+        budgets = dao.budgets(),
+        loans = dao.loans(),
+        loanPayments = dao.loanPayments(),
+    )
+}
+
+private fun checkLoanAccount(accountId: Long?, previousId: Long?, accounts: Map<Long, Account>) {
+    if (accountId != previousId && accounts[accountId]?.archived == true) {
+        throw LedgerInput("Choose an active account.")
+    }
 }
 
 internal fun validateAccount(account: Account) {

@@ -4,17 +4,24 @@ import app.spareledger.data.Account
 import app.spareledger.data.AccountKind
 import app.spareledger.data.Category
 import app.spareledger.data.CategoryKind
+import app.spareledger.data.DateSpan
 import app.spareledger.data.EntryKind
 import app.spareledger.data.Glyph
 import app.spareledger.data.LedgerConfig
 import app.spareledger.data.LedgerEntry
 import app.spareledger.data.LedgerSnapshot
+import app.spareledger.data.Loan
+import app.spareledger.data.LoanDirection
+import app.spareledger.data.LoanPayment
 import app.spareledger.data.Money
 import app.spareledger.data.MonthlyBudget
 import app.spareledger.data.MonthlyLimit
 import app.spareledger.data.balances
 import app.spareledger.data.limitsFor
+import app.spareledger.data.loanBalance
+import app.spareledger.data.periodTotals
 import app.spareledger.data.spending
+import app.spareledger.data.spendingTrend
 import app.spareledger.data.validateEntry
 import app.spareledger.data.writeLedgerCsv
 import org.junit.Assert.assertEquals
@@ -149,6 +156,59 @@ class LedgerTest {
         assertEquals(20_000L, data.limitsFor(month)[groceries.id])
         assertNull(data.limitsFor(month.plusMonths(1))[groceries.id])
         assertNull(data.limitsFor(original.minusMonths(1))[groceries.id])
+    }
+
+    @Test
+    fun borrowedAndLentPaymentsChangeBalancesAndKeepSpendingAccurate() {
+        val day = today.toEpochDay()
+        val borrowed = Loan("Lender", LoanDirection.BORROWED, 20_000, day, accountId = bank.id, id = 1)
+        val lent = Loan("Borrower", LoanDirection.LENT, 10_000, day, accountId = bank.id, id = 2)
+        val trackingOnly = Loan("Old loan", LoanDirection.LENT, 7_000, day, id = 3)
+        val data = ledger(
+            purchase.copy(accountId = bank.id, day = day),
+            LedgerEntry(EntryKind.INCOME, 30_000, day, bank.id, categoryId = salary.id, id = 2),
+        ).copy(
+            loans = listOf(borrowed, lent, trackingOnly),
+            loanPayments = listOf(
+                LoanPayment(borrowed.id, 5_000, day, bank.id, id = 1),
+                LoanPayment(lent.id, 2_000, day, bank.id, id = 2),
+                LoanPayment(trackingOnly.id, 7_000, day, id = 3),
+            ),
+        )
+        assertEquals(74_500L, data.balances(today).getValue(bank.id))
+        assertEquals(15_000L, data.loanBalance(borrowed).outstanding)
+        assertEquals(8_000L, data.loanBalance(lent).outstanding)
+        assertEquals(0L, data.loanBalance(trackingOnly).outstanding)
+        val totals = data.periodTotals(DateSpan(day, day))
+        assertEquals(12_500L, totals.spent)
+        assertEquals(30_000L, totals.income)
+        assertEquals(mapOf(groceries.id to 12_500L), totals.categories)
+        assertEquals(6, data.activity.size)
+        val csv = StringWriter()
+        writeLedgerCsv(data, csv)
+        assertTrue(csv.toString().contains("Payment sent,-50.00,PHP"))
+        assertTrue(csv.toString().contains("Payment received,20.00,PHP"))
+        assertFalse(csv.toString().contains("Old loan"))
+    }
+
+    @Test
+    fun statsRangeAndTrendUseTheSameNetSpendingTotals() {
+        val end = today.toEpochDay()
+        val span = DateSpan(end - 6, end)
+        val data = ledger(
+            purchase.copy(day = span.first),
+            purchase.copy(id = 2, kind = EntryKind.REFUND, day = end, minor = 1_500),
+            purchase.copy(id = 3, day = span.first - 1),
+            purchase.copy(id = 4, day = end + 1),
+        )
+        val totals = data.periodTotals(span)
+        val trend = data.spendingTrend(span)
+        assertEquals(11_000L, totals.spent)
+        assertEquals(11_000L, totals.categories[groceries.id])
+        assertEquals(7, trend.size)
+        assertEquals(12_500L, trend.first().minor)
+        assertEquals(-1_500L, trend.last().minor)
+        assertEquals(totals.spent, trend.sumOf { it.minor })
     }
 
     @Test

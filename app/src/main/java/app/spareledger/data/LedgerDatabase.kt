@@ -101,18 +101,37 @@ interface LedgerDao {
     @Query("SELECT * FROM monthly_budgets ORDER BY month")
     suspend fun budgets(): List<MonthlyBudget>
 
+    @Query("SELECT * FROM loans ORDER BY day DESC, id DESC")
+    suspend fun loans(): List<Loan>
+
+    @Query("SELECT * FROM loans WHERE id = :id")
+    suspend fun loan(id: Long): Loan?
+
+    @Query("SELECT * FROM loan_payments ORDER BY day DESC, id DESC")
+    suspend fun loanPayments(): List<LoanPayment>
+
+    @Query("SELECT * FROM loan_payments WHERE loanId = :loanId")
+    suspend fun paymentsFor(loanId: Long): List<LoanPayment>
+
+    @Query("SELECT * FROM loan_payments WHERE id = :id")
+    suspend fun loanPayment(id: Long): LoanPayment?
+
     @Insert suspend fun insertConfig(config: LedgerConfig)
     @Upsert suspend fun putAccount(account: Account)
     @Upsert suspend fun putCategory(category: Category)
     @Upsert suspend fun putEntry(entry: LedgerEntry)
     @Upsert suspend fun putLimit(limit: MonthlyLimit)
     @Upsert suspend fun putBudget(budget: MonthlyBudget)
+    @Upsert suspend fun putLoan(loan: Loan)
+    @Upsert suspend fun putLoanPayment(payment: LoanPayment)
 
     @Insert suspend fun insertAccounts(accounts: List<Account>)
     @Insert suspend fun insertCategories(categories: List<Category>)
     @Insert suspend fun insertEntries(entries: List<LedgerEntry>)
     @Insert suspend fun insertLimits(limits: List<MonthlyLimit>)
     @Insert suspend fun insertBudgets(budgets: List<MonthlyBudget>)
+    @Insert suspend fun insertLoans(loans: List<Loan>)
+    @Insert suspend fun insertLoanPayments(payments: List<LoanPayment>)
 
     @Query("DELETE FROM entries WHERE id = :id")
     suspend fun deleteEntry(id: Long)
@@ -120,9 +139,12 @@ interface LedgerDao {
     @Query("DELETE FROM monthly_budgets WHERE month = :month")
     suspend fun deleteBudget(month: String)
 
+    @Query("DELETE FROM loans WHERE id = :id") suspend fun deleteLoan(id: Long)
+    @Query("DELETE FROM loan_payments WHERE id = :id") suspend fun deleteLoanPayment(id: Long)
     @Query("DELETE FROM entries") suspend fun clearEntries()
     @Query("DELETE FROM monthly_limits") suspend fun clearLimits()
     @Query("DELETE FROM monthly_budgets") suspend fun clearBudgets()
+    @Query("DELETE FROM loans") suspend fun clearLoans()
     @Query("DELETE FROM accounts") suspend fun clearAccounts()
     @Query("DELETE FROM categories") suspend fun clearCategories()
     @Query("DELETE FROM ledger_config") suspend fun clearConfig()
@@ -131,10 +153,10 @@ interface LedgerDao {
 @Database(
     entities = [
         LedgerConfig::class, Account::class, Category::class, LedgerEntry::class, MonthlyLimit::class,
-        MonthlyBudget::class,
+        MonthlyBudget::class, Loan::class, LoanPayment::class,
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class LedgerDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao

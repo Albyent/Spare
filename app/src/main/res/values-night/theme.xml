@@ -1,5 +1,5 @@
 <resources>
-    <color name="spare_window">#171C18</color>
+    <color name="spare_window">#10151F</color>
     <style name="Theme.Spare" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/spare_window</item>
     </style>

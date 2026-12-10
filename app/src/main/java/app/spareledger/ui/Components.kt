@@ -62,11 +62,16 @@ import app.spareledger.data.AccountKind
 import app.spareledger.data.Glyph
 
 internal val screenWidth = 600.dp
-internal val screenGutter = 20.dp
+internal val screenGutter = 18.dp
 internal val bottomSpace = 22.dp
 
 @Composable
-internal fun SpareHeader(title: String, onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null) {
+internal fun SpareHeader(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    onAccounts: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
+) {
     Surface(color = MaterialTheme.colorScheme.background) {
         Box(
             Modifier.fillMaxWidth().windowInsetsPadding(
@@ -75,7 +80,7 @@ internal fun SpareHeader(title: String, onBack: (() -> Unit)? = null, onSettings
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                Modifier.widthIn(max = screenWidth).fillMaxWidth().heightIn(min = 62.dp)
+                Modifier.widthIn(max = screenWidth).fillMaxWidth().heightIn(min = 58.dp)
                     .padding(start = if (onBack == null) screenGutter else 6.dp, end = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -90,6 +95,11 @@ internal fun SpareHeader(title: String, onBack: (() -> Unit)? = null, onSettings
                     style = MaterialTheme.typography.headlineLarge, maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (onAccounts != null) {
+                    IconButton(onClick = onAccounts) {
+                        Icon(Icons.Outlined.AccountBalanceWallet, contentDescription = "Accounts")
+                    }
+                }
                 if (onSettings != null) {
                     IconButton(onClick = onSettings) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")

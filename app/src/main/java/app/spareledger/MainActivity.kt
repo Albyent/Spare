@@ -27,6 +27,8 @@ import app.spareledger.data.LedgerInput
 import app.spareledger.data.LedgerRepository
 import app.spareledger.data.LedgerSnapshot
 import app.spareledger.data.LocalFiles
+import app.spareledger.data.Loan
+import app.spareledger.data.LoanPayment
 import app.spareledger.data.MonthlyLimit
 import app.spareledger.ui.SpareApp
 import app.spareledger.ui.SpareTheme
@@ -106,7 +108,7 @@ class SpareViewModel(private val application: Application) : AndroidViewModel(ap
             mode = ThemeMode.entries.firstOrNull { it.name == preferences.getString("theme", null) }
                 ?: ThemeMode.SYSTEM,
             color = ThemeColor.entries.firstOrNull { it.name == preferences.getString("theme_color", null) }
-                ?: ThemeColor.FOREST,
+                ?: ThemeColor.OCEAN,
             cardAmountsHidden = preferences.getBoolean("hide_card_amounts", false),
         ),
     )
@@ -192,6 +194,18 @@ class SpareViewModel(private val application: Application) : AndroidViewModel(ap
         write("Couldn’t update the monthly budget.", if (amount == null) "Budget removed" else "Budget saved") {
             ledger.saveBudget(month, amount)
         }
+
+    internal fun saveLoan(loan: Loan) =
+        write("Couldn’t save the loan.", "Loan saved") { ledger.saveLoan(loan) }
+
+    internal fun removeLoan(id: Long) =
+        write("Couldn’t remove the loan.", "Loan deleted") { ledger.removeLoan(id) }
+
+    internal fun saveLoanPayment(payment: LoanPayment) =
+        write("Couldn’t save the loan payment.", "Payment saved") { ledger.saveLoanPayment(payment) }
+
+    internal fun removeLoanPayment(id: Long) =
+        write("Couldn’t remove the loan payment.", "Payment deleted") { ledger.removeLoanPayment(id) }
 
     internal fun exportBackup(uri: Uri) = execute("Couldn’t save the backup.") {
         LocalFiles.backup(application, uri, requireNotNull(currentData.value))

@@ -59,7 +59,7 @@ import app.spareledger.data.Account
 import app.spareledger.data.AccountKind
 import app.spareledger.data.MAX_NAME_LENGTH
 import app.spareledger.data.Money
-import app.spareledger.data.supportedYears
+import app.spareledger.data.supportedDays
 import java.io.Serializable
 import java.time.LocalDate
 
@@ -192,19 +192,26 @@ internal fun ChoiceRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EntryDateDialog(day: Long, today: LocalDate, onClose: () -> Unit, onDate: (Long) -> Unit) {
-    val last = today.toEpochDay()
-    val dateRules = remember(last) {
+internal fun EntryDateDialog(
+    day: Long,
+    today: LocalDate,
+    onClose: () -> Unit,
+    onDate: (Long) -> Unit,
+    firstDay: Long = supportedDays.first,
+    lastDay: Long = today.toEpochDay(),
+) {
+    val years = LocalDate.ofEpochDay(firstDay).year..LocalDate.ofEpochDay(lastDay).year
+    val dateRules = remember(firstDay, lastDay) {
         object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                Math.floorDiv(utcTimeMillis, 86_400_000L) <= last
+                Math.floorDiv(utcTimeMillis, 86_400_000L) in firstDay..lastDay
 
-            override fun isSelectableYear(year: Int): Boolean = year <= today.year
+            override fun isSelectableYear(year: Int): Boolean = year in years
         }
     }
     val picker = rememberDatePickerState(
-        initialSelectedDateMillis = day.coerceAtMost(last) * 86_400_000L,
-        yearRange = supportedYears,
+        initialSelectedDateMillis = day.coerceIn(firstDay, lastDay) * 86_400_000L,
+        yearRange = years,
         selectableDates = dateRules,
     )
     DatePickerDialog(
